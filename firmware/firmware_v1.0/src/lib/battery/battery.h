@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifndef __BATTERY_H__
@@ -34,20 +35,18 @@ int battery_set_fast_charge(void);
 int battery_set_slow_charge(void);
 
 /**
- * @brief Start battery charging.
+ * @brief Prepare for charging (battery voltage divider on). The BQ25101 starts and stops charging by itself.
  *
  * @retval 0 if successful. Negative errno number on error.
  */
 int battery_charge_start(void);
 
 /**
- * @brief Stop battery charging.
+ * @brief Read the BQ25101 CHG signal. True while the charger reports charging.
  *
- * @retval 0 if successful. Negative errno number on error.
- *
- * @note: want to stop charging to save power during runtime (Disables LED).
+ * @note: Not reliable on its own (see charge_status.h).
  */
-int battery_charge_stop(void);
+bool battery_charge_signal_low(void);
 
 /**
  * @brief Calculates the battery voltage using the ADC.

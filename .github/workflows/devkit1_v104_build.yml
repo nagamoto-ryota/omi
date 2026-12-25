@@ -30,6 +30,12 @@ jobs:
           path: app
           sparse-checkout: firmware/firmware_v1.0
 
+      - name: Test charge status logic (host)
+        run: |
+          cd app/firmware/firmware_v1.0
+          gcc -Wall -Wextra -Werror -I src tools/test_charge_status.c src/charge_status.c -o /tmp/test_charge_status
+          /tmp/test_charge_status
+
       - name: Fetch nRF Connect SDK v2.6.1
         run: |
           west init -m https://github.com/nrfconnect/sdk-nrf --mr v2.6.1 ncs

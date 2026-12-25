@@ -7,6 +7,7 @@
 #include "audio.h"
 #include "codec.h"
 #include "usb_power.h"
+#include "charge_status.h"
 #include "lib/battery/battery.h"
 #include <zephyr/sys/reboot.h>
 
@@ -20,6 +21,7 @@
 #define USB_REMOVED_DEBOUNCE_MS 500   // 抜けた判定は 500ms 以上連続で給電なし（挿し込み時のチャタリング対策）
 #define BOOT_USB_WATCH_MS 2000        // 起動直後この間に一度でも USB 給電を見たら録音しない（立ち上がりの遅い電源・接点のバタつき対策）
 #define BOOT_USB_WATCH_GAP_MS 10
+#define CHARGE_CHECK_MS 1000          // 充電中かどうかを確かめる間隔
 
 // 起動直後 BOOT_USB_WATCH_MS の間に一度でも USB 給電を見たら true（録音しない側に倒す）。
 // 誤って true になっても充電専用モードの「500ms 給電なし → 再起動」で録音に戻る。
@@ -34,6 +36,31 @@ static bool usb_power_seen_at_boot(void)
 		k_msleep(BOOT_USB_WATCH_GAP_MS);
 	}
 	return false;
+}
+
+// 本当に充電しているか（判定の中身は charge_status.h）。何度呼んでも、確かめるのは CHARGE_CHECK_MS ごと。
+static bool is_charging(void)
+{
+	static struct charge_status status = {.chg_low_since = -1};
+	static int64_t checked_at = -CHARGE_CHECK_MS;
+	static bool charging = false;
+
+	bool usb = usb_power_present();
+	int64_t now = k_uptime_get();
+	if (usb && now - checked_at < CHARGE_CHECK_MS)
+	{
+		return charging;
+	}
+	checked_at = now;
+
+	int mv = -1;
+	uint16_t measured;
+	if (usb && battery_get_millivolt(&measured) == 0)
+	{
+		mv = measured;
+	}
+	charging = charge_status_update(&status, usb, battery_charge_signal_low(), mv, now);
+	return charging;
 }
 
 static void codec_handler(uint8_t *data, size_t len)
@@ -57,11 +84,12 @@ void bt_ctlr_assert_handle(char *name, int type)
 bool is_connected = false;
 static bool led_blink_phase = false;
 
-// 録音中の LED（もみじ庵改修）: 青=録音中 / 緑=録音しながら充電 / スマホ未接続ならその色で点滅。
-// 充電のみ（録音しない）の赤は charge_only_mode() で点ける。
+// 録音中の LED（もみじ庵改修）: 青=録音中（充電はしていない） / 緑=録音しながら充電中 / スマホ未接続ならその色で点滅。
+// USB を挿していても、充電していなければ（満充電・スイッチ OFF）青のまま。
+// 録音しない時の赤は charge_only_mode() で点ける。
 void set_led_state()
 {
-	bool charging = usb_power_present();
+	bool charging = is_charging();
 	bool lit = is_connected || led_blink_phase;
 	led_blink_phase = !led_blink_phase;
 
@@ -77,7 +105,7 @@ static void charge_only_mode(void)
 	// マイクは起動しないが、電源ピンを明示的に Low にしておく
 	mic_power_off();
 
-	// 充電のみ（録音しない）= 赤
+	// 録音しない = 赤。充電中は点灯、充電していなければ（スイッチ OFF・満充電）1 秒ごとの点滅
 	set_led_green(false);
 	set_led_blue(false);
 	set_led_red(true);
@@ -107,6 +135,7 @@ static void charge_only_mode(void)
 			printk("USB power removed: rebooting to normal mode\n");
 			sys_reboot(SYS_REBOOT_COLD);
 		}
+		set_led_red(is_charging() || (k_uptime_get() / 1000) % 2 == 0);
 		k_msleep(POWER_POLL_MS);
 	}
 }

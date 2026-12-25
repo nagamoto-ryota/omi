@@ -30,7 +30,7 @@ static const struct device *adc_battery_dev = DEVICE_DT_GET(DT_NODELABEL(adc));
 static K_MUTEX_DEFINE(battery_mut);
 
 #define GPIO_BATTERY_CHARGE_SPEED 13
-#define GPIO_BATTERY_CHARGING_ENABLE 17
+#define GPIO_BATTERY_CHARGE_STATUS 17 // BQ25101 の CHG（Low=充電中）。充電の入切ではなく、読むだけの信号
 #define GPIO_BATTERY_READ_ENABLE 14
 
 // Change this to a higher number for better averages
@@ -128,18 +128,12 @@ int battery_charge_start()
         return -ECANCELED;
     }
     ret |= battery_enable_read();
-    ret |= gpio_pin_set(gpio_battery_dev, GPIO_BATTERY_CHARGING_ENABLE, 1);
     return ret;
 }
 
-int battery_charge_stop()
+bool battery_charge_signal_low()
 {
-    if (!is_initialized)
-    {
-        return -ECANCELED;
-    }
-
-    return gpio_pin_set(gpio_battery_dev, GPIO_BATTERY_CHARGING_ENABLE, 0);
+    return is_initialized && gpio_pin_get_raw(gpio_battery_dev, GPIO_BATTERY_CHARGE_STATUS) == 0;
 }
 
 int battery_get_millivolt(uint16_t *battery_millivolt)
@@ -233,7 +227,7 @@ int battery_init()
         return -EIO;
     }
 
-    ret |= gpio_pin_configure(gpio_battery_dev, GPIO_BATTERY_CHARGING_ENABLE, GPIO_OUTPUT | GPIO_ACTIVE_LOW);
+    ret |= gpio_pin_configure(gpio_battery_dev, GPIO_BATTERY_CHARGE_STATUS, GPIO_INPUT | GPIO_PULL_UP);
     ret |= gpio_pin_configure(gpio_battery_dev, GPIO_BATTERY_READ_ENABLE, GPIO_OUTPUT | GPIO_ACTIVE_LOW);
     ret |= gpio_pin_configure(gpio_battery_dev, GPIO_BATTERY_CHARGE_SPEED, GPIO_OUTPUT | GPIO_ACTIVE_LOW);
 
