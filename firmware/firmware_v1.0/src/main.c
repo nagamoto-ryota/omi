@@ -1,4 +1,5 @@
 #include <zephyr/kernel.h>
+#include <nrfx.h>
 #include "transport.h"
 #include "mic.h"
 #include "utils.h"
@@ -13,6 +14,7 @@
 
 // 起動のしかたで録音するかを決める（もみじ庵改修）。
 // - 電池で起動（スイッチ ON・USB なし）: 録音。あとから USB を挿しても録音を続けたまま充電する（勤務中）
+// - 電池が空でスイッチ ON のまま USB を挿した: USB で起動するが、電池の電圧で見分けて録音しながら充電する
 // - USB で起動（スイッチ OFF のまま USB を挿した）: 録音しない充電専用モード（マイク電源 Low・Bluetooth を起動しない・赤 LED）。
 //   そのあとスイッチを ON にすると録音しないまま充電される（寝る前）
 // - 充電専用モードで USB が抜けたら再起動。電池がつながっていれば（スイッチ ON）録音で立ち上がる（朝）
@@ -22,6 +24,8 @@
 #define BOOT_USB_WATCH_MS 2000        // 起動直後この間に一度でも USB 給電を見たら録音しない（立ち上がりの遅い電源・接点のバタつき対策）
 #define BOOT_USB_WATCH_GAP_MS 10
 #define CHARGE_CHECK_MS 1000          // 充電中かどうかを確かめる間隔
+#define BOOT_EMPTY_WATCH_MS 1500      // USB で起動した時、この間に「スイッチ ON で電池が空」かを見分ける
+#define BOOT_EMPTY_GAP_MS 50
 
 // 起動直後 BOOT_USB_WATCH_MS の間に一度でも USB 給電を見たら true（録音しない側に倒す）。
 // 誤って true になっても充電専用モードの「500ms 給電なし → 再起動」で録音に戻る。
@@ -38,12 +42,58 @@ static bool usb_power_seen_at_boot(void)
 	return false;
 }
 
+static void battery_start(void)
+{
+	int battErr = 0;
+	battErr |= battery_init();
+	battErr |= battery_charge_start();
+	if (battErr)
+	{
+		printk("Battery init failed (err %d)\n", battErr);
+	}
+}
+
+static int battery_mv(void)
+{
+	uint16_t measured;
+	return battery_get_millivolt(&measured) == 0 ? measured : -1;
+}
+
+// 電源が入って起動した（ファームの再起動やリセットボタンではない）。POR と電圧低下では RESETREAS が 0 になる。
+// 充電専用モードからの再起動・書き込み直後は 0 にならないので、USB があれば今までどおり録音しない。
+static bool booted_by_power(void)
+{
+	return NRF_POWER->RESETREAS == 0;
+}
+
+// USB で起動した時、スイッチ ON で電池が空なら true（判定の中身は charge_status.h）
+static bool empty_battery_at_boot(void)
+{
+	uint8_t count = 0;
+	for (int elapsed = 0; elapsed < BOOT_EMPTY_WATCH_MS; elapsed += BOOT_EMPTY_GAP_MS)
+	{
+		if (boot_battery_empty(&count, battery_mv()))
+		{
+			return true;
+		}
+		k_msleep(BOOT_EMPTY_GAP_MS);
+	}
+	return false;
+}
+
 // 本当に充電しているか・確認中か（判定の中身は charge_status.h）。何度呼んでも、確かめるのは CHARGE_CHECK_MS ごと。
 static enum charge_state charge_state_now(void)
 {
-	static struct charge_status status = {.chg_low_since = -1, .chg_high_since = -1, .chg_wait_ms = CHARGE_CHG_LOW_MS};
+	static struct charge_status status;
+	static bool started = false;
 	static int64_t checked_at = -CHARGE_CHECK_MS;
 	static enum charge_state state = CHARGE_NONE;
+
+	if (!started)
+	{
+		charge_status_reset(&status);
+		started = true;
+	}
 
 	bool usb = usb_power_present();
 	int64_t now = k_uptime_get();
@@ -53,12 +103,7 @@ static enum charge_state charge_state_now(void)
 	}
 	checked_at = now;
 
-	int mv = -1;
-	uint16_t measured;
-	if (usb && battery_get_millivolt(&measured) == 0)
-	{
-		mv = measured;
-	}
+	int mv = usb ? battery_mv() : -1;
 	state = charge_status_update(&status, usb, battery_charge_signal_low(), mv, now);
 	return state;
 }
@@ -112,15 +157,6 @@ static void charge_only_mode(void)
 	set_led_blue(false);
 	set_led_red(true);
 
-	// 充電電流の設定は通常モード（transport_start 内）と同じにそろえる
-	int battErr = 0;
-	battErr |= battery_init();
-	battErr |= battery_charge_start();
-	if (battErr)
-	{
-		printk("Battery init failed (err %d)\n", battErr);
-	}
-
 	int64_t absent_since = -1;
 	while (1)
 	{
@@ -150,10 +186,16 @@ int main(void)
 	// Led start
 	ASSERT_OK(led_start());
 
-	// USB 給電中はマイクも Bluetooth も起動しない（戻らない）
+	// USB で起動したら、マイクも Bluetooth も起動しない（戻らない）。
+	// ただし、スイッチ ON で電池が空の所へ USB を挿した時は録音する
 	if (usb_power_seen_at_boot())
 	{
-		charge_only_mode();
+		// 充電電流の設定は通常モード（transport_start 内）と同じ
+		battery_start();
+		if (!(booted_by_power() && empty_battery_at_boot()))
+		{
+			charge_only_mode();
+		}
 	}
 
 	set_led_blue(true);
