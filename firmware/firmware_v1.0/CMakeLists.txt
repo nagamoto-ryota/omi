@@ -14,6 +14,7 @@ target_sources(app PRIVATE
     src/codec.c
     src/lib/battery/battery.c
     src/usb_power.c
+    src/charge_status.c
 )
 
 target_sources_ifdef(CONFIG_CODEC_OPUS app PRIVATE
