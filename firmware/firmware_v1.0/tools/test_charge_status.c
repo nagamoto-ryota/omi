@@ -50,7 +50,7 @@ int main(void)
 	check("10 秒で充電中", run(1, true, true, 4100), CHARGE_ACTIVE);
 
 	start();
-	check("ON で挿す（残りの多い電池）: 1 分までは確認中", run(60, true, true, 4100), CHARGE_CHECKING);
+	check("USB で起動（残りの多い電池）: 1 分までは確認中", run(60, true, true, 4100), CHARGE_CHECKING);
 	check("1 分続けば充電中", run(1, true, true, 4100), CHARGE_ACTIVE);
 	check("CHG が High になれば（満充電）充電していない", run(1, true, false, 4150), CHARGE_NONE);
 	bool flicker = false;
@@ -62,6 +62,16 @@ int main(void)
 	start();
 	run(2, true, false, 4150);
 	check("挿した直後の一瞬の High では待ち時間を縮めない", run(30, true, true, 4150), CHARGE_CHECKING);
+
+	start();
+	run(10, false, false, -1);
+	check("電池で録音中に挿した直後は確認中", run(1, true, true, 4100), CHARGE_CHECKING);
+	check("電池で録音中に挿すと 3 秒で充電中", run(3, true, true, 4100), CHARGE_ACTIVE);
+	check("そのまま OFF にして CHG が High になれば充電していない", run(2, true, false, 4150), CHARGE_NONE);
+	check("その後の Low には 3 秒を使わない", run(8, true, true, 4150), CHARGE_CHECKING);
+	run(1, false, false, -1);
+	run(2, true, false, 4100);
+	check("挿した直後に一瞬 High でも 3 秒で充電中", run(4, true, true, 4100), CHARGE_ACTIVE);
 
 	start();
 	check("一瞬だけ低い読みでは変わらない", run(2, true, false, 3700), CHARGE_NONE);

@@ -41,7 +41,7 @@ static bool usb_power_seen_at_boot(void)
 // 本当に充電しているか・確認中か（判定の中身は charge_status.h）。何度呼んでも、確かめるのは CHARGE_CHECK_MS ごと。
 static enum charge_state charge_state_now(void)
 {
-	static struct charge_status status = {.chg_low_since = -1, .chg_high_since = -1};
+	static struct charge_status status = {.chg_low_since = -1, .chg_high_since = -1, .chg_wait_ms = CHARGE_CHG_LOW_MS};
 	static int64_t checked_at = -CHARGE_CHECK_MS;
 	static enum charge_state state = CHARGE_NONE;
 

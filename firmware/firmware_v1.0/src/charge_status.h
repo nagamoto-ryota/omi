@@ -15,6 +15,7 @@
 // 次のどちらかで「充電中」:
 //   1. 電圧が CHARGE_MV_LOW 未満の読みが続いた（CHARGE_MV_HIGH 以上が続くまで保つ）
 //   2. CHG がずっと Low（残りの多い電池）。USB を挿した直後からの Low は、電池なしでも出るので 1 分待つ。
+//      ただし、USB なしで動いている所へ挿した時は、電池がつながっていると分かっているので 3 秒でよい。
 //      いったん High が続いた後の Low は、電池がつながった（スイッチ ON にした）合図なので 10 秒だけ待つ
 // CHG が Low で、まだどちらとも決まらない間は「確認中」。
 // 「充電中でない」は、満充電・スイッチ OFF・電池や配線の不良のどれか（ここでは区別できない）。
@@ -24,6 +25,7 @@
 #define CHARGE_MV_COUNT 3
 #define CHARGE_CHG_LOW_MS 60000
 #define CHARGE_CHG_RELOW_MS 10000 // いったん High が続いた後の Low を待つ時間
+#define CHARGE_CHG_ON_BATTERY_MS 3000 // 電池で動いている所へ USB を挿した時の Low を待つ時間
 #define CHARGE_CHG_HIGH_MS 5000   // 「High が続いた」とみなす時間
 
 enum charge_state
@@ -39,7 +41,8 @@ struct charge_status
 	uint8_t mv_count;      // 判定を変える読みが続いた回数
 	int64_t chg_low_since;  // CHG が Low になった時刻（Low でなければ負）
 	int64_t chg_high_since; // CHG が High になった時刻（High でなければ負）
-	bool relow;             // 今の Low が、High が続いた後のものか
+	bool was_on_battery;    // USB なしで動いていた（挿した後の最初の Low で使い切る）
+	int64_t chg_wait_ms;    // 今の Low を待つ時間
 };
 
 void charge_status_reset(struct charge_status *s);
